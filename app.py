@@ -17,7 +17,8 @@ Endpoints:
 
 import os
 import sqlite3
-from datetime import datetime
+from contextlib import contextmanager
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request, abort
 
@@ -25,10 +26,18 @@ app = Flask(__name__)
 DB_PATH = "todos.db"
 
 
+@contextmanager
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db():
@@ -92,7 +101,7 @@ def create_todo():
     title = (data.get("title") or "").strip()
     if not title:
         abort(400, description="'title' is required.")
-    now = datetime.utcnow().isoformat()
+    now = datetime.now(timezone.utc).isoformat()
     with get_db() as db:
         cursor = db.execute(
             "INSERT INTO todos (title, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
@@ -112,7 +121,7 @@ def update_todo(todo_id: int):
         title = data.get("title", row["title"]).strip() or row["title"]
         description = data.get("description", row["description"])
         done = int(data.get("done", row["done"]))
-        now = datetime.utcnow().isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         db.execute(
             "UPDATE todos SET title=?, description=?, done=?, updated_at=? WHERE id=?",
             (title, description, done, now, todo_id),
